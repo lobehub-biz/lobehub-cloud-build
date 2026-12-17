@@ -1,0 +1,100 @@
+// Reporting step. Turns the collected log into the archive entry and the check run that carries
+// its link. Runs with `if: always()`, so it must not depend on an earlier step succeeding.
+import { createHmac } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
+import { gzipSync } from 'node:zlib';
+
+const runToBuffer = async (file: string, args: string[]) =>
+  new Promise<Buffer>((resolve, reject) => {
+    execFile(file, args, { encoding: 'buffer', maxBuffer: 1 << 30 }, (error, stdout) =>
+      error ? reject(error) : resolve(stdout as Buffer),
+    );
+  });
+
+const env = process.env;
+const need = (name: string) => {
+  const value = env[name];
+  if (!value) throw new Error(`missing ${name}`);
+  return value;
+};
+
+const api = 'https://api.github.com';
+const sign = (message: string) => createHmac('sha256', need('RELAY_SECRET')).update(message).digest('hex');
+
+const job = need('JOB');
+const sha = need('SHA');
+const key = need('LOG_KEY');
+const failed = await readFile(need('CI_FAILED'), 'utf8').catch(() => '');
+const stages = failed
+  .split('\n')
+  .filter(Boolean)
+  .map((line) => {
+    const [name, code] = line.split(':');
+    return { name, code };
+  });
+const conclusion = stages.length === 0 ? 'success' : 'failure';
+
+const log = await readFile(need('CI_LOG')).catch(() => Buffer.from('(no output)\n'));
+const archive = gzipSync(log, { level: 9 });
+await writeFile(`${need('CI_LOG')}.gz`, archive);
+
+const exp = Math.floor(Date.now() / 1000) + 3600;
+const sig = sign(`${key}.${exp}`);
+const viewerBase = need('VIEWER_BASE');
+const detailsUrl = `${viewerBase}/v/${key}?exp=${exp}&sig=${sig}`;
+
+const upload = await fetch(`${viewerBase}/put/${key}`, {
+  method: 'PUT',
+  headers: { 'x-ingest-sig': sign(key) },
+  body: archive,
+});
+if (!upload.ok) {
+  console.log(`::error::log upload failed (${upload.status}); tail follows`);
+  console.log(log.toString('utf8').split('\n').slice(-50).join('\n'));
+}
+
+// The build output goes next to the log: public GitHub artifacts are downloadable by any
+// account, this bucket is not.
+if (job === 'web-build' && existsSync('dist')) {
+  const bundleKey = `builds/${sha}/dist.tgz`;
+  const bundle = gzipSync(await runToBuffer('tar', ['-cf', '-', 'dist']), { level: 6 });
+  const pushed = await fetch(`${viewerBase}/put/${bundleKey}?type=application/gzip`, {
+    method: 'PUT',
+    headers: { 'x-ingest-sig': sign(bundleKey) },
+    body: bundle,
+  });
+  if (!pushed.ok) console.log(`::warning::dist upload failed (${pushed.status})`);
+}
+
+const summary =
+  conclusion === 'success'
+    ? `${job} passed. Log: ${detailsUrl}`
+    : [
+        `${job} failed at: ${stages.map((s) => `${s.name} (exit ${s.code})`).join(', ')}.`,
+        `Log: ${detailsUrl}`,
+        `Run: ${env.RUN_URL}`,
+      ].join('\n\n');
+
+await fetch(`${api}/repos/${need('PRIVATE_REPO')}/check-runs`, {
+  method: 'POST',
+  headers: {
+    accept: 'application/vnd.github+json',
+    authorization: `Bearer ${need('GH_TOKEN')}`,
+    'content-type': 'application/json',
+  },
+  body: JSON.stringify({
+    name: `relay / ${job}`,
+    head_sha: sha,
+    status: 'completed',
+    conclusion,
+    details_url: detailsUrl,
+    output: {
+      title: conclusion === 'success' ? `${job} passed` : `${job} failed`,
+      summary,
+    },
+  }),
+});
+
+console.log(`::notice::${job} ${conclusion}`);

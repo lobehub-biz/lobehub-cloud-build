@@ -1,8 +1,11 @@
 name: relay
 
-# Triggered by the relay in lobehub-cloud with a repository_dispatch. The event carries
-# only a commit sha, a job id and a signature; the logic below lives on the default
-# branch so a pull request cannot change it.
+# Dispatched by the relay Worker in lobehub-cloud. The payload carries a commit sha, a job id,
+# a log key and an HMAC over `sha.job.ts`; everything executable lives on this branch, so a pull
+# request can never change the logic that runs it.
+#
+# Body output goes to a file, not stdout: the public run page shows only stage names and exit
+# codes, and the log lives behind the signed viewer link the check run points at.
 on:
   repository_dispatch:
     types: [build]
@@ -15,13 +18,95 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  echo:
+  build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      JOB: ${{ github.event.client_payload.job }}
+      SHA: ${{ github.event.client_payload.sha }}
+      BASE: ${{ github.event.client_payload.base }}
+      PR: ${{ github.event.client_payload.pr }}
+      LOG_KEY: ${{ github.event.client_payload.key }}
+      PRIVATE_REPO: lobehub-biz/lobehub-cloud
+      VIEWER_BASE: ${{ vars.VIEWER_BASE }}
+      CI_LOG: ${{ runner.temp }}/ci.log
+      CI_FAILED: ${{ runner.temp }}/ci.failed
+      CI_DONE: ${{ runner.temp }}/ci.done
     steps:
-      # Stage 0: prove the dispatch reaches here. Signature and label checks arrive in stage 1.
-      - name: echo payload
+      # A stale or forged dispatch is refused here, not only at the worker.
+      - name: Verify dispatch
+        env:
+          RELAY_SECRET: ${{ secrets.RELAY_SECRET }}
         run: |
-          echo "job:  ${{ github.event.client_payload.job }}"
-          echo "sha:  ${{ github.event.client_payload.sha }}"
-          echo "pr:   ${{ github.event.client_payload.pr }}"
-          echo "base: ${{ github.event.client_payload.base }}"
+          set -euo pipefail
+          [ -n "${{ env.JOB }}" ] || { echo '::error::no job in payload'; exit 1; }
+          ts='${{ github.event.client_payload.ts }}'
+          [ $(($(date +%s%3N) - ts)) -lt 300000 ] || { echo '::error::stale dispatch'; exit 1; }
+          want=$(printf '%s' "$SHA.$JOB.$ts" | openssl dgst -sha256 -hmac "$RELAY_SECRET" -hex | sed 's/^.* //')
+          [ "$want" = '${{ github.event.client_payload.sig }}' ] || { echo '::error::bad signature'; exit 1; }
+
+      - uses: actions/create-github-app-token@v1
+        id: app
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          repositories: lobehub-cloud
+
+      # Submodules and the checkout share one credential; `insteadOf` scopes it without leaving
+      # the token in the repository's own config (where `git remote -v` would print it).
+      - name: Scope the app token
+        run: git config --global url."https://x-access-token:${{ steps.app.outputs.token }}@github.com/".insteadOf "https://github.com/"
+
+      - uses: actions/checkout@v4
+        with:
+          repository: lobehub-biz/lobehub-cloud
+          ref: ${{ env.SHA }}
+          token: ${{ steps.app.outputs.token }}
+          persist-credentials: false
+          # Full history: the size gate diffs against the merge base of `origin/<base>`.
+          fetch-depth: 0
+          submodules: recursive
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - uses: pnpm/action-setup@v4
+
+      - name: Start log
+        run: |
+          set -euo pipefail
+          : > "$CI_LOG"
+          : > "$CI_FAILED"
+          echo "INGEST_URL=${{ env.VIEWER_BASE }}/ingest/$LOG_KEY" >> "$GITHUB_ENV"
+          echo "INGEST_SIG=$(printf '%s' "$LOG_KEY" | openssl dgst -sha256 -hmac "${{ secrets.RELAY_SECRET }}" -hex | sed 's/^.* //')" >> "$GITHUB_ENV"
+
+      # `nohup` because each step is its own process group; the pump outlives this step and
+      # exits by itself once `$CI_DONE` exists.
+      - name: Start log stream
+        run: nohup bash .ci/pump.sh >/dev/null 2>&1 &
+
+      - name: Install
+        run: bash .ci/exec.sh install pnpm install
+        continue-on-error: true
+
+      - name: Size gate
+        if: env.JOB == 'size-gate'
+        run: bash .ci/exec.sh size-gate bun run .agents/scripts/check/size-gate.ts --base "origin/$BASE"
+        continue-on-error: true
+
+      - name: Build web
+        if: env.JOB == 'web-build'
+        run: bash .ci/exec.sh build bun run build:spa
+        continue-on-error: true
+
+      - name: Report
+        if: always()
+        run: |
+          : > "$CI_DONE"
+          sleep 3      # the pump polls every second and drains the tail before it exits
+          bun .ci/finish.ts
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          RELAY_SECRET: ${{ secrets.RELAY_SECRET }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

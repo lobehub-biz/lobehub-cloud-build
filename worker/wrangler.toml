@@ -1,0 +1,48 @@
+name = "lobehub-cloud-relay"
+main = "src/index.ts"
+account_id = "d35842305b91be4b48e06ff9a9ad83f5"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+
+# Realtime log pipe. One object per run; it holds nothing durable, so plain (non-SQLite) classes.
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "LogRoom"
+
+[[migrations]]
+tag = "v1"
+new_classes = ["LogRoom"]
+
+[[queues.producers]]
+binding = "WATCHDOG"
+queue = "relay-watchdog"
+
+[[queues.consumers]]
+queue = "relay-watchdog"
+max_batch_size = 10
+max_retries = 3
+
+# Daily dispatch counter.
+[[kv_namespaces]]
+binding = "KV"
+id = "09ae01190a2d4949a73d8c9a2e29bd83"
+
+# Private archive of gzipped logs and build output.
+[[r2_buckets]]
+binding = "LOGS"
+bucket_name = "lobehub-cloud-build-logs"
+
+[vars]
+PRIVATE_REPO = "lobehub-biz/lobehub-cloud"
+MIRROR_REPO = "lobehub-biz/lobehub-cloud-build"
+APP_ID = "6272216"
+ALLOWED_ACTORS = "innei"
+DAILY_CAP = "120"
+VIEWER_BASE = "https://lobehub-cloud-relay.lobeobjects-tg.workers.dev"
+
+# Secrets, set with `wrangler secret put`:
+#   GH_WEBHOOK_SECRET  — the App's webhook secret
+#   APP_PRIVATE_KEY    — the App's .pem, in full
+#   RELAY_SECRET       — signs dispatches and log URLs, shared with the workflow
