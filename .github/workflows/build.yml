@@ -1,0 +1,27 @@
+name: relay
+
+# Triggered by the relay in lobehub-cloud with a repository_dispatch. The event carries
+# only a commit sha, a job id and a signature; the logic below lives on the default
+# branch so a pull request cannot change it.
+on:
+  repository_dispatch:
+    types: [build]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: relay-${{ github.event.client_payload.pr || github.event.client_payload.sha || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  echo:
+    runs-on: ubuntu-latest
+    steps:
+      # Stage 0: prove the dispatch reaches here. Signature and label checks arrive in stage 1.
+      - name: echo payload
+        run: |
+          echo "job:  ${{ github.event.client_payload.job }}"
+          echo "sha:  ${{ github.event.client_payload.sha }}"
+          echo "pr:   ${{ github.event.client_payload.pr }}"
+          echo "base: ${{ github.event.client_payload.base }}"
