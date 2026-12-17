@@ -36,7 +36,14 @@ a signed viewer URL instead of to this run page. The run page only shows stage n
 
 ## Status
 
-Stage 0: skeleton only. The dispatched workflow currently echoes its payload and does no real work.
+Stage 1: the relay Worker, the signature check, the `ci:build` gate and the reporting step are in
+place (`worker/`, `.ci/`). Two things are still missing before a real pull request can run:
+
+- the App's private key on the Worker matches an older App, so installation tokens fail;
+- the App webhook has no URL yet.
+
+Stage 0's echo job is gone; the dispatched workflow now runs the real `install`, `size-gate` and
+`build:spa` stages.
 
 ## License
 
