@@ -124,6 +124,9 @@ jobs:
       - name: Run job
         run: bash .ci/exec.sh "$JOB" bash "$GITHUB_WORKSPACE/.ci/jobs/$JOB.sh"
         continue-on-error: true
+        env:
+          # Some jobs query the API (the submodule check lists the OSS PR holding a commit).
+          GH_TOKEN: ${{ steps.app.outputs.token }}
 
       - name: Report
         if: always()

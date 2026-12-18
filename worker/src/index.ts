@@ -9,7 +9,8 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const text = (body: string, status: number) => new Response(body, { status });
 
-const checkName = (job: string) => `relay / ${job}`;
+/** A job may pin its check name, because a required-check ruleset matches the name, not the id. */
+const checkName = (job: string, pinned?: string) => pinned ?? `relay / ${job}`;
 
 /** Signature check shared by ingest, viewer and archive. */
 async function signed(url: URL, env: Env) {
@@ -63,7 +64,7 @@ export default {
 
       const ranAtAll = await env.KV.get(`started:${sha}:${job}`);
       const token = await installToken(env, body.repo, { checks: 'write' });
-      await closeCheck(env, token, body.repo, sha, checkName(job), {
+      await closeCheck(env, token, body.repo, sha, checkName(job, body.name), {
         conclusion: 'failure',
         title: `${job} timed out`,
         summary: [
@@ -146,7 +147,7 @@ async function webhook(request: Request, env: Env): Promise<Response> {
     // being written. The workflow only updates this same run afterwards.
     const exp = Math.floor(Date.now() / 1000) + 3600;
     const detailsUrl = `${env.VIEWER_BASE}/v/${key}?exp=${exp}&sig=${await logSignature(key, exp, env.RELAY_SECRET)}`;
-    await createCheck(env, checks, repo, sha, `relay / ${job}`, {
+    await createCheck(env, checks, repo, sha, checkName(job, spec.name), {
       detailsUrl,
       status: 'in_progress',
       summary: `\`${sha}\`${number ? ` · #${number}` : ''}`,
@@ -163,7 +164,10 @@ async function webhook(request: Request, env: Env): Promise<Response> {
       ts,
       sig: await dispatchSignature(repo, sha, job, ts, env.RELAY_SECRET),
     });
-    await env.WATCHDOG.send({ job, repo, pr: number, sha, tries: 0 }, { delaySeconds: spec.timeout ?? WATCHDOG_SECONDS });
+    await env.WATCHDOG.send(
+      { job, name: spec.name, repo, pr: number, sha, tries: 0 },
+      { delaySeconds: spec.timeout ?? WATCHDOG_SECONDS },
+    );
   }
 
   return text('', 202);

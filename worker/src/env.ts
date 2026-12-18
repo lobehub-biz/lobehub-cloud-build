@@ -15,6 +15,7 @@ export interface Env {
 
 export interface WatchdogMessage {
   job: string;
+  name?: string;
   repo: string;
   pr: number | null;
   sha: string;
@@ -26,8 +27,10 @@ export interface WatchdogMessage {
  * added per repository and change far more often than the worker does.
  */
 export interface JobSpec {
-  /** Where the check name comes from; also the script name under `.ci/jobs/`. */
+  /** Script name under `.ci/jobs/`. */
   id: string;
+  /** Check name, when a required-check ruleset already matches one. Defaults to `relay / <id>`. */
+  name?: string;
   /** Repo the job runs against, `owner/name`. */
   repo: string;
   /** Minutes before the watchdog starts its countdown; 0 keeps the default. */
