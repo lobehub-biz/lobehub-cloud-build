@@ -79,6 +79,8 @@ jobs:
           bun-version: 1.3.14
 
       - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: app/package.json
 
       - name: Start log
         run: |
