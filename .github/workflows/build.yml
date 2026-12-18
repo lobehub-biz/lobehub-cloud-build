@@ -96,10 +96,6 @@ jobs:
           : > "$CI_FAILED"
           echo "INGEST_URL=$VIEWER_BASE/ingest/$LOG_KEY" >> "$GITHUB_ENV"
           echo "INGEST_SIG=$(printf '%s' "$LOG_KEY" | openssl dgst -sha256 -hmac "$RELAY_SECRET" -hex | sed 's/^.* //')" >> "$GITHUB_ENV"
-          # A link into the viewer, so the run page can reach the log that is *still* streaming.
-          exp=$(( $(date +%s) + 3600 ))
-          sig=$(printf '%s' "$LOG_KEY.$exp" | openssl dgst -sha256 -hmac "$RELAY_SECRET" -hex | sed 's/^.* //')
-          echo "[open the live log]($VIEWER_BASE/v/$LOG_KEY?exp=$exp&sig=$sig)" >> "$GITHUB_STEP_SUMMARY"
 
       # `nohup` because each step is its own process group; the pump outlives this step and
       # exits by itself once `$CI_DONE` exists.
