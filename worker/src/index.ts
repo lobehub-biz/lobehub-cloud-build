@@ -140,7 +140,8 @@ async function ingest(request: Request, url: URL, env: Env): Promise<Response> {
   const expected = await hmac(key, env.RELAY_SECRET);
   if (!timingSafeEqual(expected, request.headers.get('x-ingest-sig') ?? '')) return text('bad signature', 403);
 
-  return env.ROOMS.get(env.ROOMS.idFromName(key)).fetch(new Request(`https://room/${key}`, request));
+  // Forwarded as-is: rebuilding the Request drops the URL's `from` and can break the upgrade.
+  return env.ROOMS.get(env.ROOMS.idFromName(key)).fetch(request);
 }
 
 /** Archive upload through the worker, so the workflow holds no R2 credential. */
@@ -162,7 +163,8 @@ async function watch(url: URL, env: Env, request: Request): Promise<Response> {
   const key = await signed(url, env);
   if (!key) return text('bad signature or expired', 403);
 
-  return env.ROOMS.get(env.ROOMS.idFromName(key)).fetch(new Request(`https://room/${key}`, request));
+  // Forwarded as-is: rebuilding the Request drops the URL's `from` and can break the upgrade.
+  return env.ROOMS.get(env.ROOMS.idFromName(key)).fetch(request);
 }
 
 async function view(url: URL, env: Env): Promise<Response> {
