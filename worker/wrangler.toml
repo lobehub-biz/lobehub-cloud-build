@@ -6,6 +6,11 @@ compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 preview_urls = false
 
+# Behind Cloudflare Access: the viewer no longer relies on a secret URL.
+[[routes]]
+pattern = "relay.lobe.id"
+custom_domain = true
+
 # Realtime log pipe. One object per run; it holds nothing durable, so plain (non-SQLite) classes.
 [[durable_objects.bindings]]
 name = "ROOMS"

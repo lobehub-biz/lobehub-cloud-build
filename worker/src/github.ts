@@ -92,6 +92,42 @@ export async function createCheck(env: Env, token: string, sha: string, name: st
   return ((await response.json()) as { id: number }).id;
 }
 
+/**
+ * Closes a check by name, whether or not the relay pre-created it. Used by the watchdog, which
+ * cannot know the id it needs: the workflow normally closes the same check itself.
+ */
+export async function closeCheck(env: Env, token: string, sha: string, name: string, input: CheckInput) {
+  const headers = { ...HEADERS, authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const found = await fetch(
+    `${API}/repos/${env.PRIVATE_REPO}/commits/${sha}/check-runs?check_name=${encodeURIComponent(name)}&per_page=1`,
+    { headers },
+  );
+  const id = ((await found.json()) as { check_runs?: { id: number }[] }).check_runs?.[0]?.id;
+  const body = JSON.stringify({
+    name,
+    head_sha: sha,
+    status: 'completed',
+    conclusion: input.conclusion,
+    ...(input.detailsUrl ? { details_url: input.detailsUrl } : {}),
+    output: { title: input.title, summary: input.summary },
+  });
+  const response = id
+    ? await fetch(`${API}/repos/${env.PRIVATE_REPO}/check-runs/${id}`, { method: 'PATCH', headers, body })
+    : await fetch(`${API}/repos/${env.PRIVATE_REPO}/check-runs`, { method: 'POST', headers, body });
+  if (!response.ok) throw new Error(`check close failed: ${response.status} ${await response.text()}`);
+}
+
+/** True while a dispatched run for this commit still queued or running. */
+export async function runActive(env: Env, token: string, sha: string) {
+  const response = await fetch(
+    `${API}/repos/${env.PRIVATE_REPO}/actions/runs?head_sha=${sha}&event=repository_dispatch&per_page=100`,
+    { headers: { ...HEADERS, authorization: `Bearer ${token}` } },
+  );
+  if (!response.ok) return false;
+  const { workflow_runs } = (await response.json()) as { workflow_runs?: { status: string }[] };
+  return (workflow_runs ?? []).some((run) => run.status === 'queued' || run.status === 'in_progress');
+}
+
 export async function addLabel(env: Env, token: string, issue: number, label: string) {
   const response = await fetch(`${API}/repos/${env.PRIVATE_REPO}/issues/${issue}/labels`, {
     method: 'POST',

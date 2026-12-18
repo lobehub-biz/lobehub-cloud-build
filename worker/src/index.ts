@@ -1,6 +1,6 @@
 import { dispatchSignature, hmac, logSignature, timingSafeEqual, verifyGithub } from './crypto';
-import { JOBS, LABEL, WATCHDOG_SECONDS, type Env, type Job } from './env';
-import { addLabel, createCheck, dispatch, installToken } from './github';
+import { JOBS, LABEL, WATCHDOG_RETRY_SECONDS, WATCHDOG_SECONDS, WATCHDOG_TRIES, type Env, type Job, type WatchdogMessage } from './env';
+import { addLabel, closeCheck, createCheck, dispatch, installToken, runActive } from './github';
 import { viewer } from './viewer';
 
 export { LogRoom } from './room';
@@ -41,18 +41,32 @@ export default {
    * Watchdog. A run that never reports keeps its pull request pending forever, so the queue
    * message writes the failure the workflow could not.
    */
-  async queue(batch: MessageBatch<{ job: Job; pr: number | null; sha: string }>, env: Env) {
+  async queue(batch: MessageBatch<WatchdogMessage>, env: Env) {
     for (const message of batch.messages) {
-      const { job, pr, sha } = message.body;
-      if (!(await env.KV.get(`done:${sha}:${job}`))) {
-        // No webhook payload here, so this one does look the installation up.
-        const token = await installToken(env, env.PRIVATE_REPO, { checks: 'write' });
-        await createCheck(env, token, sha, checkName(job), {
-          conclusion: 'failure',
-          title: `${job} timed out`,
-          summary: `No result after ${WATCHDOG_SECONDS / 60} minutes. The mirror repository may be down, or the run never reached its reporting step.${pr ? ` PR #${pr} can be merged past this once investigated.` : ''}`,
-        });
+      const body = message.body;
+      const { job, pr, sha } = body;
+
+      if (await env.KV.get(`done:${sha}:${job}`)) {
+        message.ack();
+        continue;
       }
+
+      // No webhook payload here, so this one does look the installation up.
+      const token = await installToken(env, env.PRIVATE_REPO, { checks: 'write' });
+
+      // A queued runner is not a stuck one: a busy org can wait far longer than the deadline,
+      // so as long as a run for this commit is alive, keep waiting instead of reporting.
+      if (body.tries < WATCHDOG_TRIES && (await runActive(env, token, sha))) {
+        await env.WATCHDOG.send({ ...body, tries: body.tries + 1 }, { delaySeconds: WATCHDOG_RETRY_SECONDS });
+        message.ack();
+        continue;
+      }
+
+      await closeCheck(env, token, sha, checkName(job), {
+        conclusion: 'failure',
+        title: `${job} timed out`,
+        summary: `No result after ${(WATCHDOG_SECONDS + body.tries * WATCHDOG_RETRY_SECONDS) / 60} minutes. The mirror repository may be down, or the run never reached its reporting step.${pr ? ` PR #${pr} can be merged past this once investigated.` : ''}`,
+      });
       message.ack();
     }
   },
@@ -130,7 +144,7 @@ async function webhook(request: Request, env: Env): Promise<Response> {
       ts,
       sig: await dispatchSignature(sha, job, ts, env.RELAY_SECRET),
     });
-    await env.WATCHDOG.send({ job, pr: number, sha }, { delaySeconds: WATCHDOG_SECONDS });
+    await env.WATCHDOG.send({ job, pr: number, sha, tries: 0 }, { delaySeconds: WATCHDOG_SECONDS });
   }
 
   return text('', 202);
@@ -166,6 +180,11 @@ async function done(request: Request, url: URL, env: Env): Promise<Response> {
   if (!timingSafeEqual(await hmac(key, env.RELAY_SECRET), request.headers.get('x-ingest-sig') ?? '')) {
     return text('bad signature', 403);
   }
+  // The marker the watchdog reads. Key is `logs/<job>/<sha>-<ts>-<uuid>`.
+  const [, job, rest] = key.split('/');
+  const sha = (rest ?? '').split('-')[0];
+  if (job && sha) await env.KV.put(`done:${sha}:${job}`, '1', { expirationTtl: 86_400 });
+
   return env.ROOMS.get(env.ROOMS.idFromName(key)).fetch(new Request(`https://room/${key}/done`, { method: 'POST' }));
 }
 

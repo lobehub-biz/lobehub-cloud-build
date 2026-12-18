@@ -18,6 +18,7 @@ export interface WatchdogMessage {
   job: string;
   pr: number | null;
   sha: string;
+  tries: number;
 }
 
 export const JOBS = ['web-build', 'size-gate'] as const;
@@ -25,4 +26,7 @@ export type Job = (typeof JOBS)[number];
 
 export const LABEL = 'ci:build';
 export const WATCHDOG_SECONDS = 20 * 60;
+/** Extra waits granted while the dispatch's run is still queued or running. */
+export const WATCHDOG_RETRY_SECONDS = 10 * 60;
+export const WATCHDOG_TRIES = 6;
 export const VIEWER_TTL_SECONDS = 60 * 60;
