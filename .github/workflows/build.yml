@@ -22,6 +22,17 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Only the package suites use it; the container costs a couple of seconds elsewhere. A random
+    # host port, because several runners share one VM.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+        ports:
+          - 5432/tcp
     timeout-minutes: 45
     env:
       JOB: ${{ github.event.client_payload.ctx.job }}
@@ -35,6 +46,7 @@ jobs:
       ARGS: ${{ github.event.client_payload.ctx.args }}
       SCRIPT: ${{ github.event.client_payload.ctx.script }}
       CHECK_NAME: ${{ github.event.client_payload.ctx.name }}
+      PG_URL: postgresql://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres
       PRIVATE_REPO: lobehub-biz/lobehub-cloud
       VIEWER_BASE: ${{ vars.VIEWER_BASE }}
       APP_DIR: ${{ github.workspace }}/app
