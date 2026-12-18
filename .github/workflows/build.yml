@@ -100,6 +100,7 @@ jobs:
           exp=$(( $(date +%s) + 3600 ))
           sig=$(printf '%s' "$LOG_KEY.$exp" | openssl dgst -sha256 -hmac "$RELAY_SECRET" -hex | sed 's/^.* //')
           echo "[open the live log]($VIEWER_BASE/v/$LOG_KEY?exp=$exp&sig=$sig)" >> "$GITHUB_STEP_SUMMARY"
+          echo "live log: $VIEWER_BASE/v/$LOG_KEY?exp=$exp&sig=$sig"
 
       # `nohup` because each step is its own process group; the pump outlives this step and
       # exits by itself once `$CI_DONE` exists.

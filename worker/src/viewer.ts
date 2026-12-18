@@ -34,7 +34,7 @@ export function viewer(key: string, search: string): Response {
   <a href="/a${path}${escape(search)}" download>download archive</a>
 </header>
 <pre id="out"></pre>
-<script>
+<script type="module">
   const out = document.getElementById('out');
   const state = document.getElementById('state');
   const key = ${JSON.stringify(path)};
