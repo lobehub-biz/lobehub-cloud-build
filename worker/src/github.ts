@@ -68,7 +68,8 @@ export async function installToken(
 }
 
 export interface CheckInput {
-  conclusion: 'success' | 'failure' | 'cancelled';
+  conclusion?: 'success' | 'failure' | 'cancelled';
+  status?: 'in_progress' | 'completed';
   detailsUrl?: string;
   summary: string;
   title: string;
@@ -81,8 +82,8 @@ export async function createCheck(env: Env, token: string, sha: string, name: st
     body: JSON.stringify({
       name,
       head_sha: sha,
-      status: 'completed',
-      conclusion: input.conclusion,
+      status: input.status ?? 'completed',
+      ...(input.conclusion ? { conclusion: input.conclusion } : {}),
       details_url: input.detailsUrl,
       output: { title: input.title, summary: input.summary },
     }),

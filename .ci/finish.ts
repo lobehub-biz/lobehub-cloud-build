@@ -79,24 +79,35 @@ const summary =
         `Run: ${env.RUN_URL}`,
       ].join('\n\n');
 
-await fetch(`${api}/repos/${need('PRIVATE_REPO')}/check-runs`, {
-  method: 'POST',
-  headers: {
-    accept: 'application/vnd.github+json',
-    authorization: `Bearer ${need('GH_TOKEN')}`,
-    'content-type': 'application/json',
-  },
-  body: JSON.stringify({
-    name: `relay / ${job}`,
-    head_sha: sha,
-    status: 'completed',
-    conclusion,
-    details_url: detailsUrl,
-    output: {
-      title: conclusion === 'success' ? `${job} passed` : `${job} failed`,
-      summary,
-    },
-  }),
+// The relay already opened this check before dispatching, so the run only closes it. The
+// lookup keeps a fallback for a check that vanished (deleted, or the repo rewound).
+const headers = {
+  accept: 'application/vnd.github+json',
+  authorization: `Bearer ${need('GH_TOKEN')}`,
+  'content-type': 'application/json',
+};
+const repo = need('PRIVATE_REPO');
+const name = `relay / ${job}`;
+
+const found = await fetch(
+  `${api}/repos/${repo}/commits/${sha}/check-runs?check_name=${encodeURIComponent(name)}&per_page=1`,
+  { headers },
+);
+const existing = ((await found.json()) as { check_runs?: { id: number }[] }).check_runs?.[0]?.id;
+
+const body = JSON.stringify({
+  name,
+  head_sha: sha,
+  status: 'completed',
+  conclusion,
+  details_url: detailsUrl,
+  output: { title: conclusion === 'success' ? `${job} passed` : `${job} failed`, summary },
 });
+
+if (existing) {
+  await fetch(`${api}/repos/${repo}/check-runs/${existing}`, { method: 'PATCH', headers, body });
+} else {
+  await fetch(`${api}/repos/${repo}/check-runs`, { method: 'POST', headers, body });
+}
 
 console.log(`::notice::${job} ${conclusion}`);

@@ -103,10 +103,23 @@ async function webhook(request: Request, env: Env): Promise<Response> {
   const number: number | null = pr?.number ?? null;
   const base: string | null = pr?.base?.ref ?? null;
   const token = await installToken(env, env.MIRROR_REPO, { contents: 'write' }, body.installation?.id);
+  const checks = await installToken(env, env.PRIVATE_REPO, { checks: 'write' }, body.installation?.id);
 
   for (const job of JOBS) {
     const ts = String(Date.now());
     const key = `logs/${job}/${sha}-${ts}-${crypto.randomUUID()}`;
+
+    // The check exists before the run does, so its details link works while the log is still
+    // being written. The workflow only updates this same run afterwards.
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const detailsUrl = `${env.VIEWER_BASE}/v/${key}?exp=${exp}&sig=${await logSignature(key, exp, env.RELAY_SECRET)}`;
+    await createCheck(env, checks, sha, `relay / ${job}`, {
+      detailsUrl,
+      status: 'in_progress',
+      summary: `\`${sha}\`${number ? ` · #${number}` : ''}`,
+      title: 'running',
+    });
+
     await dispatch(env, token, {
       job,
       key,
