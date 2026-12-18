@@ -128,12 +128,6 @@ jobs:
         run: bash .ci/exec.sh build bun run build:spa
         continue-on-error: true
 
-      # Manual dispatches double as a load test for the pipe; no payload is needed for it.
-      - name: Flood
-        if: env.FLOOD != ''
-        run: bash .ci/exec.sh flood bash "$GITHUB_WORKSPACE/.ci/flood.sh"
-        continue-on-error: true
-
       - name: Report
         if: always()
         run: |
