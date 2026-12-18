@@ -155,19 +155,22 @@ async function webhook(request: Request, env: Env): Promise<Response> {
       title: 'running',
     });
 
+    // One nested object: `client_payload` accepts at most ten top-level properties.
     await dispatch(env, token, {
-      job,
-      repo,
-      args: spec.args ?? '',
-      script: spec.script ?? job,
-      baseSha: pr?.base?.sha ?? null,
-      headRef: pr?.head?.ref ?? null,
       key,
-      base,
-      pr: number,
-      sha,
-      ts,
       sig: await dispatchSignature(repo, sha, job, ts, env.RELAY_SECRET),
+      ctx: {
+        job,
+        repo,
+        script: spec.script ?? job,
+        args: spec.args ?? '',
+        base,
+        baseSha: pr?.base?.sha ?? null,
+        headRef: pr?.head?.ref ?? null,
+        pr: number,
+        sha,
+        ts,
+      },
     });
     await env.WATCHDOG.send(
       { job, name: spec.name, repo, pr: number, sha, tries: 0 },

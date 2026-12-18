@@ -16,7 +16,7 @@ permissions: {}
 concurrency:
   # One job per group: `web-build` and `size-gate` arrive as two dispatches and must not
   # cancel each other. A new push to the same PR still cancels the pair.
-  group: relay-${{ github.event.client_payload.pr || github.event.client_payload.sha || github.ref }}-${{ github.event.client_payload.job }}
+  group: relay-${{ github.event.client_payload.ctx.pr || github.event.client_payload.ctx.sha || github.ref }}-${{ github.event.client_payload.ctx.job }}
   cancel-in-progress: true
 
 jobs:
@@ -24,16 +24,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      JOB: ${{ github.event.client_payload.job }}
-      SHA: ${{ github.event.client_payload.sha }}
-      BASE: ${{ github.event.client_payload.base }}
-      PR: ${{ github.event.client_payload.pr }}
+      JOB: ${{ github.event.client_payload.ctx.job }}
+      SHA: ${{ github.event.client_payload.ctx.sha }}
+      BASE: ${{ github.event.client_payload.ctx.base }}
+      PR: ${{ github.event.client_payload.ctx.pr }}
       LOG_KEY: ${{ github.event.client_payload.key }}
-      REPO: ${{ github.event.client_payload.repo }}
-      HEAD_REF: ${{ github.event.client_payload.headRef }}
-      BASE_SHA: ${{ github.event.client_payload.baseSha }}
-      ARGS: ${{ github.event.client_payload.args }}
-      SCRIPT: ${{ github.event.client_payload.script }}
+      REPO: ${{ github.event.client_payload.ctx.repo }}
+      HEAD_REF: ${{ github.event.client_payload.ctx.headRef }}
+      BASE_SHA: ${{ github.event.client_payload.ctx.baseSha }}
+      ARGS: ${{ github.event.client_payload.ctx.args }}
+      SCRIPT: ${{ github.event.client_payload.ctx.script }}
       PRIVATE_REPO: lobehub-biz/lobehub-cloud
       VIEWER_BASE: ${{ vars.VIEWER_BASE }}
       APP_DIR: ${{ github.workspace }}/app
@@ -51,7 +51,7 @@ jobs:
           set -euo pipefail
           [ -n "$JOB" ] || { echo '::error::no job in payload'; exit 1; }
           [ -n "$REPO" ] || { echo '::error::no repo in payload'; exit 1; }
-          ts='${{ github.event.client_payload.ts }}'
+          ts='${{ github.event.client_payload.ctx.ts }}'
           [ $(($(date +%s%3N) - ts)) -lt 300000 ] || { echo '::error::stale dispatch'; exit 1; }
           echo "REPO_NAME=${REPO#*/}" >> "$GITHUB_ENV"
           echo "SCOPE_SIG=$(printf '%s' "$SHA" | openssl dgst -sha256 -hmac "$RELAY_SECRET" -hex | sed 's/^.* //')" >> "$GITHUB_ENV"
