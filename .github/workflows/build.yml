@@ -96,6 +96,9 @@ jobs:
           : > "$CI_FAILED"
           echo "INGEST_URL=$VIEWER_BASE/ingest/$LOG_KEY" >> "$GITHUB_ENV"
           echo "INGEST_SIG=$(printf '%s' "$LOG_KEY" | openssl dgst -sha256 -hmac "$RELAY_SECRET" -hex | sed 's/^.* //')" >> "$GITHUB_ENV"
+          # Tells the watchdog a runner actually picked this up; a queued run cannot send it.
+          curl -sS -o /dev/null -m 10 -H "x-ingest-sig: $(printf '%s' "$LOG_KEY" | openssl dgst -sha256 -hmac "$RELAY_SECRET" -hex | sed 's/^.* //')" \
+            -X POST "$VIEWER_BASE/started/$LOG_KEY" || true
 
       # `nohup` because each step is its own process group; the pump outlives this step and
       # exits by itself once `$CI_DONE` exists.

@@ -117,17 +117,6 @@ export async function closeCheck(env: Env, token: string, sha: string, name: str
   if (!response.ok) throw new Error(`check close failed: ${response.status} ${await response.text()}`);
 }
 
-/** True while a dispatched run for this commit still queued or running. */
-export async function runActive(env: Env, token: string, sha: string) {
-  const response = await fetch(
-    `${API}/repos/${env.PRIVATE_REPO}/actions/runs?head_sha=${sha}&event=repository_dispatch&per_page=100`,
-    { headers: { ...HEADERS, authorization: `Bearer ${token}` } },
-  );
-  if (!response.ok) return false;
-  const { workflow_runs } = (await response.json()) as { workflow_runs?: { status: string }[] };
-  return (workflow_runs ?? []).some((run) => run.status === 'queued' || run.status === 'in_progress');
-}
-
 export async function addLabel(env: Env, token: string, issue: number, label: string) {
   const response = await fetch(`${API}/repos/${env.PRIVATE_REPO}/issues/${issue}/labels`, {
     method: 'POST',

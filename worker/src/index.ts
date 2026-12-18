@@ -1,6 +1,6 @@
 import { dispatchSignature, hmac, logSignature, timingSafeEqual, verifyGithub } from './crypto';
 import { JOBS, LABEL, WATCHDOG_RETRY_SECONDS, WATCHDOG_SECONDS, WATCHDOG_TRIES, type Env, type Job, type WatchdogMessage } from './env';
-import { addLabel, closeCheck, createCheck, dispatch, installToken, runActive } from './github';
+import { addLabel, closeCheck, createCheck, dispatch, installToken } from './github';
 import { viewer } from './viewer';
 
 export { LogRoom } from './room';
@@ -30,6 +30,7 @@ export default {
     if (url.pathname.startsWith('/ingest/')) return ingest(request, url, env);
     if (url.pathname.startsWith('/put/')) return put(request, url, env);
     if (url.pathname.startsWith('/done/')) return done(request, url, env);
+    if (url.pathname.startsWith('/started/')) return started(request, url, env);
     if (url.pathname.startsWith('/watch/')) return watch(url, env, request);
     if (url.pathname.startsWith('/v/')) return view(url, env);
     if (url.pathname.startsWith('/a/')) return archive(url, env);
@@ -51,21 +52,29 @@ export default {
         continue;
       }
 
-      // No webhook payload here, so this one does look the installation up.
-      const token = await installToken(env, env.PRIVATE_REPO, { checks: 'write' });
-
-      // A queued runner is not a stuck one: a busy org can wait far longer than the deadline,
-      // so as long as a run for this commit is alive, keep waiting instead of reporting.
-      if (body.tries < WATCHDOG_TRIES && (await runActive(env, token, sha))) {
+      // A queued runner is not a stuck one, and an org can queue for a long time, so the first
+      // deadline only starts a countdown instead of reporting. Both states are named separately
+      // because they are fixed differently: one by freeing runners, the other by reading logs.
+      if (body.tries < WATCHDOG_TRIES) {
         await env.WATCHDOG.send({ ...body, tries: body.tries + 1 }, { delaySeconds: WATCHDOG_RETRY_SECONDS });
         message.ack();
         continue;
       }
 
+      const ranAtAll = await env.KV.get(`started:${sha}:${job}`);
+      const token = await installToken(env, env.PRIVATE_REPO, { checks: 'write' });
       await closeCheck(env, token, sha, checkName(job), {
         conclusion: 'failure',
         title: `${job} timed out`,
-        summary: `No result after ${(WATCHDOG_SECONDS + body.tries * WATCHDOG_RETRY_SECONDS) / 60} minutes. The mirror repository may be down, or the run never reached its reporting step.${pr ? ` PR #${pr} can be merged past this once investigated.` : ''}`,
+        summary: [
+          ranAtAll
+            ? 'The run started but never reached its reporting step.'
+            : 'No runner picked the job up at all — the queue is the thing to look at.',
+          `Waited ${(WATCHDOG_SECONDS + WATCHDOG_TRIES * WATCHDOG_RETRY_SECONDS) / 60} minutes.`,
+          pr ? `PR #${pr} can be merged past this once investigated.` : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
       });
       message.ack();
     }
@@ -174,6 +183,25 @@ async function put(request: Request, url: URL, env: Env): Promise<Response> {
   return json({ key });
 }
 
+const marker = (key: string) => {
+  const [, job, rest] = key.split('/');
+  return { job, sha: (rest ?? '').split('-')[0] };
+};
+
+/**
+ * The workflow calls this from its first step. A queued runner reports nothing, so a missing
+ * marker is how the watchdog tells "still waiting for a runner" from "started and stalled".
+ */
+async function started(request: Request, url: URL, env: Env): Promise<Response> {
+  const key = url.pathname.slice('/started/'.length);
+  if (!timingSafeEqual(await hmac(key, env.RELAY_SECRET), request.headers.get('x-ingest-sig') ?? '')) {
+    return text('bad signature', 403);
+  }
+  const { job, sha } = marker(key);
+  await env.KV.put(`started:${sha}:${job}`, '1', { expirationTtl: 86_400 });
+  return text('ok', 200);
+}
+
 /** The workflow calls this once the log is archived; the room then drops its ring. */
 async function done(request: Request, url: URL, env: Env): Promise<Response> {
   const key = url.pathname.slice('/done/'.length);
@@ -181,8 +209,7 @@ async function done(request: Request, url: URL, env: Env): Promise<Response> {
     return text('bad signature', 403);
   }
   // The marker the watchdog reads. Key is `logs/<job>/<sha>-<ts>-<uuid>`.
-  const [, job, rest] = key.split('/');
-  const sha = (rest ?? '').split('-')[0];
+  const { job, sha } = marker(key);
   if (job && sha) await env.KV.put(`done:${sha}:${job}`, '1', { expirationTtl: 86_400 });
 
   return env.ROOMS.get(env.ROOMS.idFromName(key)).fetch(new Request(`https://room/${key}/done`, { method: 'POST' }));
