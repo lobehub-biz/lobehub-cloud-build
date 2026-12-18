@@ -44,6 +44,7 @@ export default {
     for (const message of batch.messages) {
       const { job, pr, sha } = message.body;
       if (!(await env.KV.get(`done:${sha}:${job}`))) {
+        // No webhook payload here, so this one does look the installation up.
         const token = await installToken(env, env.PRIVATE_REPO, { checks: 'write' });
         await createCheck(env, token, sha, checkName(job), {
           conclusion: 'failure',
@@ -56,6 +57,8 @@ export default {
   },
 };
 
+const empty = () => new Response(null, { status: 204 });
+
 async function webhook(request: Request, env: Env): Promise<Response> {
   const raw = await request.text();
   if (!(await verifyGithub(raw, request.headers.get('x-hub-signature-256'), env.GH_WEBHOOK_SECRET))) {
@@ -63,27 +66,31 @@ async function webhook(request: Request, env: Env): Promise<Response> {
   }
 
   const event = request.headers.get('x-github-event');
-  if (event !== 'pull_request' && event !== 'push') return text('', 204);
+  if (event !== 'pull_request' && event !== 'push') return empty();
 
   const body = JSON.parse(raw) as Record<string, any>;
-  if (body.repository?.full_name !== env.PRIVATE_REPO) return text('', 204);
+  if (body.repository?.full_name !== env.PRIVATE_REPO) return empty();
 
   const pr = body.pull_request;
   if (pr) {
-    if (!['opened', 'synchronize', 'reopened', 'labeled', 'unlabeled'].includes(body.action)) return text('', 204);
-    if (pr.draft) return text('', 204);
-    if (pr.base?.ref !== 'main') return text('', 204);
+    if (!['opened', 'synchronize', 'reopened', 'labeled', 'unlabeled'].includes(body.action)) return empty();
+    if (pr.draft) return empty();
+    if (pr.base?.ref !== 'main') return empty();
 
     const labelled = (pr.labels ?? []).some((label: { name: string }) => label.name === LABEL);
-    const internal = env.ALLOWED_ACTORS.split(',').map((actor) => actor.trim()).includes(body.sender.login);
+    // Logins are case-insensitive: the allow-list must be too, or `Innei` slips past `innei`.
+    const internal = env.ALLOWED_ACTORS.split(',')
+      .map((actor) => actor.trim().toLowerCase())
+      .includes(String(body.sender?.login).toLowerCase());
+    console.log(JSON.stringify({ action: body.action, base: pr.base?.ref, draft: pr.draft, internal, labelled, repo: body.repository?.full_name }));
 
     if (!labelled) {
       // An internal author's pull request earns the label; a fork's waits for a maintainer.
-      if (!internal) return text('', 204);
-      await addLabel(env, await installToken(env, env.PRIVATE_REPO, { issues: 'write' }), pr.number, LABEL);
+      if (!internal) return empty();
+      await addLabel(env, await installToken(env, env.PRIVATE_REPO, { issues: 'write' }, body.installation?.id), pr.number, LABEL);
     }
   } else if (body.ref !== 'refs/heads/main') {
-    return text('', 204);
+    return empty();
   }
 
   // One counter per day: the shape of an abusive account is a lot of runs, not deep ones.
@@ -95,7 +102,7 @@ async function webhook(request: Request, env: Env): Promise<Response> {
   const sha: string = pr?.head.sha ?? body.after;
   const number: number | null = pr?.number ?? null;
   const base: string | null = pr?.base?.ref ?? null;
-  const token = await installToken(env, env.MIRROR_REPO, { contents: 'write' });
+  const token = await installToken(env, env.MIRROR_REPO, { contents: 'write' }, body.installation?.id);
 
   for (const job of JOBS) {
     const ts = String(Date.now());

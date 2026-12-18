@@ -14,7 +14,9 @@ on:
 permissions: {}
 
 concurrency:
-  group: relay-${{ github.event.client_payload.pr || github.event.client_payload.sha || github.ref }}
+  # One job per group: `web-build` and `size-gate` arrive as two dispatches and must not
+  # cancel each other. A new push to the same PR still cancels the pair.
+  group: relay-${{ github.event.client_payload.pr || github.event.client_payload.sha || github.ref }}-${{ github.event.client_payload.job }}
   cancel-in-progress: true
 
 jobs:

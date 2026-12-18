@@ -1,6 +1,12 @@
 import type { Env } from './env';
 
 const API = 'https://api.github.com';
+// GitHub rejects requests without one; the fetch API does not add it.
+const HEADERS = {
+  accept: 'application/vnd.github+json',
+  'user-agent': 'lobehub-cloud-relay',
+  'x-github-api-version': '2022-11-28',
+} as const;
 
 const b64url = (input: ArrayBuffer | string) => {
   const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : new Uint8Array(input);
@@ -10,14 +16,15 @@ const b64url = (input: ArrayBuffer | string) => {
 };
 
 const pemToKey = (pem: string) => {
-  // GitHub hands out PKCS#1 ("BEGIN RSA PRIVATE KEY"); WebCrypto needs to be told which.
-  const format = pem.includes('BEGIN RSA PRIVATE KEY') ? 'pkcs1' : 'pkcs8';
+  // WebCrypto has no `pkcs1` import format, so the secret must hold the PKCS#8 form GitHub's
+  // PKCS#1 download converts to: `openssl pkcs8 -topk8 -nocrypt -in key.pem`. A PKCS#1 secret
+  // fails here with "Unrecognized key import format".
   const body = pem
     .replace(/-----BEGIN [^-]+-----/, '')
     .replace(/-----END [^-]+-----/, '')
     .replaceAll(/\s/g, '');
   const raw = Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
-  return crypto.subtle.importKey(format, raw, { hash: 'SHA-256', name: 'RSASSA-PKCS1-v1_5' }, false, ['sign']);
+  return crypto.subtle.importKey('pkcs8', raw, { hash: 'SHA-256', name: 'RSASSA-PKCS1-v1_5' }, false, ['sign']);
 };
 
 /** App JWT, 9 minutes, backdated 60s for clock skew. */
@@ -34,20 +41,28 @@ async function appJwt(env: Env): Promise<string> {
 }
 
 /** Installation token narrowed to one repository and the permissions a step needs. */
-export async function installToken(env: Env, repo: string, permissions: Record<string, string>): Promise<string> {
+export async function installToken(
+  env: Env,
+  repo: string,
+  permissions: Record<string, string>,
+  knownInstallationId?: number,
+): Promise<string> {
   const jwt = await appJwt(env);
-  const installation = await fetch(`${API}/repos/${repo}/installation`, {
-    headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${jwt}` },
-  });
-  if (!installation.ok) throw new Error(`installation lookup failed: ${installation.status}`);
-
-  const { id } = (await installation.json()) as { id: number };
+  // The webhook payload carries the installation id; only look it up when it is missing.
+  let id = knownInstallationId;
+  if (!id) {
+    const installation = await fetch(`${API}/repos/${repo}/installation`, {
+      headers: { ...HEADERS, authorization: `Bearer ${jwt}` },
+    });
+    if (!installation.ok) throw new Error(`installation lookup failed: ${installation.status}`);
+    id = ((await installation.json()) as { id: number }).id;
+  }
   const token = await fetch(`${API}/app/installations/${id}/access_tokens`, {
     method: 'POST',
-    headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${jwt}` },
+    headers: { ...HEADERS, authorization: `Bearer ${jwt}`, 'content-type': 'application/json' },
     body: JSON.stringify({ permissions, repositories: [repo.split('/')[1]] }),
   });
-  if (!token.ok) throw new Error(`token exchange failed: ${token.status}`);
+  if (!token.ok) throw new Error(`token exchange failed: ${token.status} ${await token.text()}`);
 
   return ((await token.json()) as { token: string }).token;
 }
@@ -62,7 +77,7 @@ export interface CheckInput {
 export async function createCheck(env: Env, token: string, sha: string, name: string, input: CheckInput) {
   const response = await fetch(`${API}/repos/${env.PRIVATE_REPO}/check-runs`, {
     method: 'POST',
-    headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}` },
+    headers: { ...HEADERS, authorization: `Bearer ${token}` },
     body: JSON.stringify({
       name,
       head_sha: sha,
@@ -79,7 +94,7 @@ export async function createCheck(env: Env, token: string, sha: string, name: st
 export async function addLabel(env: Env, token: string, issue: number, label: string) {
   await fetch(`${API}/repos/${env.PRIVATE_REPO}/issues/${issue}/labels`, {
     method: 'POST',
-    headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}` },
+    headers: { ...HEADERS, authorization: `Bearer ${token}` },
     body: JSON.stringify({ labels: [label] }),
   });
 }
@@ -87,7 +102,7 @@ export async function addLabel(env: Env, token: string, issue: number, label: st
 export async function dispatch(env: Env, token: string, payload: Record<string, unknown>) {
   const response = await fetch(`${API}/repos/${env.MIRROR_REPO}/dispatches`, {
     method: 'POST',
-    headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}` },
+    headers: { ...HEADERS, authorization: `Bearer ${token}` },
     body: JSON.stringify({ event_type: 'build', client_payload: payload }),
   });
   if (!response.ok) throw new Error(`dispatch failed: ${response.status} ${await response.text()}`);
