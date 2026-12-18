@@ -61,8 +61,12 @@ jobs:
       - name: Scope the app token
         run: git config --global url."https://x-access-token:${{ steps.app.outputs.token }}@github.com/".insteadOf "https://github.com/"
 
-      # The private repository lands in `app/`; the scripts in `.ci/` stay here, on this
-      # repository, so a pull request still cannot supply the code that runs the build.
+      # This repository at the workspace root, so `.ci/` is the trusted copy.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # The private repository lands in `app/`: a pull request cannot supply the code that runs.
       - uses: actions/checkout@v4
         with:
           repository: lobehub-biz/lobehub-cloud
