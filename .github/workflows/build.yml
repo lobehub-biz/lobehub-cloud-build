@@ -30,6 +30,10 @@ jobs:
       PR: ${{ github.event.client_payload.pr }}
       LOG_KEY: ${{ github.event.client_payload.key }}
       REPO: ${{ github.event.client_payload.repo }}
+      HEAD_REF: ${{ github.event.client_payload.headRef }}
+      BASE_SHA: ${{ github.event.client_payload.baseSha }}
+      ARGS: ${{ github.event.client_payload.args }}
+      SCRIPT: ${{ github.event.client_payload.script }}
       PRIVATE_REPO: lobehub-biz/lobehub-cloud
       VIEWER_BASE: ${{ vars.VIEWER_BASE }}
       APP_DIR: ${{ github.workspace }}/app
@@ -50,6 +54,7 @@ jobs:
           ts='${{ github.event.client_payload.ts }}'
           [ $(($(date +%s%3N) - ts)) -lt 300000 ] || { echo '::error::stale dispatch'; exit 1; }
           echo "REPO_NAME=${REPO#*/}" >> "$GITHUB_ENV"
+          echo "SCOPE_SIG=$(printf '%s' "$SHA" | openssl dgst -sha256 -hmac "$RELAY_SECRET" -hex | sed 's/^.* //')" >> "$GITHUB_ENV"
           want=$(printf '%s' "$REPO.$SHA.$JOB.$ts" | openssl dgst -sha256 -hmac "$RELAY_SECRET" -hex | sed 's/^.* //')
           [ "$want" = '${{ github.event.client_payload.sig }}' ] || { echo '::error::bad signature'; exit 1; }
 
@@ -122,11 +127,15 @@ jobs:
       # One script per job id under `.ci/jobs/`; the worker's job list only carries ids, so a
       # new job never needs a workflow edit.
       - name: Run job
-        run: bash .ci/exec.sh "$JOB" bash "$GITHUB_WORKSPACE/.ci/jobs/$JOB.sh"
+        run: bash .ci/exec.sh "$JOB" bash "$GITHUB_WORKSPACE/.ci/jobs/${SCRIPT:-$JOB}.sh" $ARGS
         continue-on-error: true
         env:
           # Some jobs query the API (the submodule check lists the OSS PR holding a commit).
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          ALINT_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          # DEEPSPEED-ish naming aside, alint's reporter writes the check itself.
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          PR: ${{ env.PR }}
 
       - name: Report
         if: always()

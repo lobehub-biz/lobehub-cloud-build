@@ -32,6 +32,7 @@ export default {
     if (url.pathname.startsWith('/put/')) return put(request, url, env);
     if (url.pathname.startsWith('/done/')) return done(request, url, env);
     if (url.pathname.startsWith('/started/')) return started(request, url, env);
+    if (url.pathname.startsWith('/scope/')) return scope(request, url, env);
     if (url.pathname.startsWith('/watch/')) return watch(url, env, request);
     if (url.pathname.startsWith('/v/')) return view(url, env);
     if (url.pathname.startsWith('/a/')) return archive(url, env);
@@ -157,6 +158,10 @@ async function webhook(request: Request, env: Env): Promise<Response> {
     await dispatch(env, token, {
       job,
       repo,
+      args: spec.args ?? '',
+      script: spec.script ?? job,
+      baseSha: pr?.base?.sha ?? null,
+      headRef: pr?.head?.ref ?? null,
       key,
       base,
       pr: number,
@@ -213,6 +218,27 @@ async function started(request: Request, url: URL, env: Env): Promise<Response> 
   }
   const { job, sha } = marker(key);
   await env.KV.put(`started:${sha}:${job}`, '1', { expirationTtl: 86_400 });
+  return text('ok', 200);
+}
+
+/**
+ * Cross-job scratch: `pr-scope` writes what the later jobs need to decide, they read it. GitHub
+ * job outputs do not survive into another run, and the log is not structured enough to parse.
+ */
+async function scope(request: Request, url: URL, env: Env): Promise<Response> {
+  const sha = url.pathname.slice('/scope/'.length);
+  if (!timingSafeEqual(await hmac(sha, env.RELAY_SECRET), request.headers.get('x-ingest-sig') ?? '')) {
+    return text('bad signature', 403);
+  }
+  const object = `scopes/${sha}.json`;
+
+  if (request.method === 'GET') {
+    const body = await env.LOGS.get(object);
+    return body ? new Response(body.body, { headers: { 'content-type': 'application/json' } }) : text('no scope', 404);
+  }
+
+  const value = JSON.stringify(await request.json());
+  await env.LOGS.put(object, value, { httpMetadata: { contentType: 'application/json' } });
   return text('ok', 200);
 }
 

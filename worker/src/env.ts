@@ -27,14 +27,18 @@ export interface WatchdogMessage {
  * added per repository and change far more often than the worker does.
  */
 export interface JobSpec {
-  /** Script name under `.ci/jobs/`. */
+  /** Unique per run; the log key and check name default to it. */
   id: string;
+  /** Script under `.ci/jobs/` when it differs from the id (one script, several shards). */
+  script?: string;
   /** Check name, when a required-check ruleset already matches one. Defaults to `relay / <id>`. */
   name?: string;
   /** Repo the job runs against, `owner/name`. */
   repo: string;
   /** Minutes before the watchdog starts its countdown; 0 keeps the default. */
   timeout?: number;
+  /** Free-form argument passed to the script (a shard, for instance). */
+  args?: string;
 }
 
 export const JOBS_KEY = 'jobs';
