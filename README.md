@@ -14,10 +14,11 @@ repository's default branch, so a pull request cannot rewrite the logic that exe
 The workflow itself is gated twice:
 
 1. the dispatch must carry a valid HMAC signature over `sha.job.timestamp`, inside a 5-minute window;
-2. the pull request it came from must carry the `ci:build` label.
+2. the pull request must not be a draft.
 
-An internal author's pull request gets that label automatically. An external fork gets it only when a
-maintainer adds it, which is what authorises the run and, with it, the secrets the build sees.
+Drafts are held back so that writing code does not burn runners; marking a draft ready builds it,
+and every push afterwards does too. The `ci:build` label is no longer an approval step — a private
+repository has no untrusted author — and is only a "run it now" switch.
 
 ## Jobs
 
