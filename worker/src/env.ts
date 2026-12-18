@@ -1,5 +1,4 @@
 export interface Env {
-  ALLOWED_ACTORS: string;
   APP_ID: string;
   APP_PRIVATE_KEY: string;
   DAILY_CAP: string;

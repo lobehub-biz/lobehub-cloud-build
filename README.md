@@ -71,9 +71,13 @@ out into `app/`, `install`, `build:spa` / `size-gate`, log archived to R2, both 
 reported with a signed viewer link. The archive and the viewer are reachable only with a
 signature; the run page itself shows nothing but the stage names.
 
-One thing is still manual: the App is granted `issues: read and write` but **not**
-`pull_requests: write`, and the labels API is gated on the latter. Until that permission is added,
-`ci:build` has to be applied by hand.
+Triggering is draft-based rather than approval-based: a draft pull request does not build, nudging
+it ready does, and every push after that builds too. Nothing here is untrusted on a private
+repository, so the old "a maintainer must label it" gate was only costing a round trip.
+`ci:build` survives as a "run it now" switch and can be applied at any time.
+
+The App is still missing `pull_requests: write`, so it cannot apply that label itself. It only
+matters for the marker on the pull request, never for the run.
 
 Required status checks on the private repository are not enabled yet — the old jobs still run
 first and nothing here should block a merge until the new path has a week of history.

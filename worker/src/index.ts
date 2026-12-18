@@ -97,21 +97,25 @@ async function webhook(request: Request, env: Env): Promise<Response> {
 
   const pr = body.pull_request;
   if (pr) {
-    if (!['opened', 'synchronize', 'reopened', 'labeled', 'unlabeled'].includes(body.action)) return empty();
-    if (pr.draft) return empty();
+    if (!['opened', 'synchronize', 'reopened', 'ready_for_review', 'labeled', 'unlabeled'].includes(body.action)) {
+      return empty();
+    }
     if (pr.base?.ref !== 'main') return empty();
 
-    const labelled = (pr.labels ?? []).some((label: { name: string }) => label.name === LABEL);
-    // Logins are case-insensitive: the allow-list must be too, or `Innei` slips past `innei`.
-    const internal = env.ALLOWED_ACTORS.split(',')
-      .map((actor) => actor.trim().toLowerCase())
-      .includes(String(body.sender?.login).toLowerCase());
-    console.log(JSON.stringify({ action: body.action, base: pr.base?.ref, draft: pr.draft, internal, labelled, repo: body.repository?.full_name }));
+    // The label is a "run it now" switch, not an approval: nothing here is untrusted on a
+    // private repository. Drafts are the only thing held back, until they are marked ready.
+    const forced = body.action === 'labeled' && body.label?.name === LABEL;
+    if (body.action === 'unlabeled') return empty();
+    if (pr.draft && !forced) return empty();
 
-    if (!labelled) {
-      // An internal author's pull request earns the label; a fork's waits for a maintainer.
-      if (!internal) return empty();
-      await addLabel(env, await installToken(env, env.PRIVATE_REPO, { issues: 'write' }, body.installation?.id), pr.number, LABEL);
+    // Best effort: the label is also the marker a later event reads. A missing permission only
+    // costs that marker, never the run.
+    if (!(pr.labels ?? []).some((label: { name: string }) => label.name === LABEL)) {
+      try {
+        await addLabel(env, await installToken(env, env.PRIVATE_REPO, { issues: 'write' }, body.installation?.id), pr.number, LABEL);
+      } catch {
+        /* advisory only */
+      }
     }
   } else if (body.ref !== 'refs/heads/main') {
     return empty();
