@@ -124,7 +124,7 @@ jobs:
       # Manual dispatches double as a load test for the pipe; no payload is needed for it.
       - name: Flood
         if: env.FLOOD != ''
-        run: bash .ci/exec.sh flood bash -c 'seq 1 200000 | awk '{print; if (NR%4000==0) system("sleep 1")}'
+        run: bash .ci/exec.sh flood bash "$GITHUB_WORKSPACE/.ci/flood.sh"
         continue-on-error: true
 
       - name: Report
