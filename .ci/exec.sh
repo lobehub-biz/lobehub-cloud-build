@@ -4,6 +4,9 @@
 # still happen; the exit code is kept for the conclusion.
 set -uo pipefail
 
+# The checked-out private repository; the script itself lives on the mirror repository.
+[ -n "${APP_DIR:-}" ] && cd "$APP_DIR"
+
 name=$1
 shift
 

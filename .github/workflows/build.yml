@@ -31,6 +31,7 @@ jobs:
       LOG_KEY: ${{ github.event.client_payload.key }}
       PRIVATE_REPO: lobehub-biz/lobehub-cloud
       VIEWER_BASE: ${{ vars.VIEWER_BASE }}
+      APP_DIR: ${{ github.workspace }}/app
       # `runner` is not available in job-level env; the workspace parent is the runner work dir.
       CI_LOG: ${{ github.workspace }}/../ci.log
       CI_FAILED: ${{ github.workspace }}/../ci.failed
@@ -60,11 +61,14 @@ jobs:
       - name: Scope the app token
         run: git config --global url."https://x-access-token:${{ steps.app.outputs.token }}@github.com/".insteadOf "https://github.com/"
 
+      # The private repository lands in `app/`; the scripts in `.ci/` stay here, on this
+      # repository, so a pull request still cannot supply the code that runs the build.
       - uses: actions/checkout@v4
         with:
           repository: lobehub-biz/lobehub-cloud
           ref: ${{ env.SHA }}
           token: ${{ steps.app.outputs.token }}
+          path: app
           persist-credentials: false
           # Full history: the size gate diffs against the merge base of `origin/<base>`.
           fetch-depth: 0

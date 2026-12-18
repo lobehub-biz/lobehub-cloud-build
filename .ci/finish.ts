@@ -3,6 +3,7 @@
 import { createHmac } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 
@@ -57,9 +58,10 @@ if (!upload.ok) {
 
 // The build output goes next to the log: public GitHub artifacts are downloadable by any
 // account, this bucket is not.
-if (job === 'web-build' && existsSync('dist')) {
+const appDir = process.env.APP_DIR ?? '.';
+if (job === 'web-build' && existsSync(join(appDir, 'dist'))) {
   const bundleKey = `builds/${sha}/dist.tgz`;
-  const bundle = gzipSync(await runToBuffer('tar', ['-cf', '-', 'dist']), { level: 6 });
+  const bundle = gzipSync(await runToBuffer('tar', ['-cf', '-', '-C', appDir, 'dist']), { level: 6 });
   const pushed = await fetch(`${viewerBase}/put/${bundleKey}?type=application/gzip`, {
     method: 'PUT',
     headers: { 'x-ingest-sig': sign(bundleKey) },
