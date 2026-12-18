@@ -29,6 +29,7 @@ export default {
 
     if (url.pathname.startsWith('/ingest/')) return ingest(request, url, env);
     if (url.pathname.startsWith('/put/')) return put(request, url, env);
+    if (url.pathname.startsWith('/done/')) return done(request, url, env);
     if (url.pathname.startsWith('/watch/')) return watch(url, env, request);
     if (url.pathname.startsWith('/v/')) return view(url, env);
     if (url.pathname.startsWith('/a/')) return archive(url, env);
@@ -157,6 +158,15 @@ async function put(request: Request, url: URL, env: Env): Promise<Response> {
     },
   });
   return json({ key });
+}
+
+/** The workflow calls this once the log is archived; the room then drops its ring. */
+async function done(request: Request, url: URL, env: Env): Promise<Response> {
+  const key = url.pathname.slice('/done/'.length);
+  if (!timingSafeEqual(await hmac(key, env.RELAY_SECRET), request.headers.get('x-ingest-sig') ?? '')) {
+    return text('bad signature', 403);
+  }
+  return env.ROOMS.get(env.ROOMS.idFromName(key)).fetch(new Request(`https://room/${key}/done`, { method: 'POST' }));
 }
 
 async function watch(url: URL, env: Env, request: Request): Promise<Response> {

@@ -110,4 +110,9 @@ if (existing) {
   await fetch(`${api}/repos/${repo}/check-runs`, { method: 'POST', headers, body });
 }
 
+// Tell the room the archive is authoritative; a failed ping only costs a day of idle ring.
+await fetch(`${viewerBase}/done/${key}`, { method: 'POST', headers: { 'x-ingest-sig': sign(key) } }).catch(
+  () => undefined,
+);
+
 console.log(`::notice::${job} ${conclusion}`);

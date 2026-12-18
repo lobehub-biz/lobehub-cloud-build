@@ -19,6 +19,11 @@ export class LogRoom extends DurableObject<Env> {
 
   override async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname.endsWith('/done')) {
+      await this.finish();
+      await this.ctx.storage.setAlarm(Date.now() + 86_400_000);
+      return new Response('done');
+    }
     if (request.headers.get('upgrade') === 'websocket') {
       return this.upgrade(Number(url.searchParams.get('from') ?? 0));
     }
@@ -64,5 +69,25 @@ export class LogRoom extends DurableObject<Env> {
 
   override async webSocketError(socket: WebSocket) {
     this.subscribers.delete(socket);
+  }
+
+  /**
+   * The run is over. Everything the pagers still need lives in R2, so the ring can go; the
+   * alarm is only a backstop for a run that never calls this.
+   */
+  private async finish() {
+    for (const socket of this.subscribers) {
+      try {
+        socket.close(1000, 'run finished');
+      } catch {}
+    }
+    this.subscribers.clear();
+    this.ring = [];
+    this.bytes = 0;
+    await this.ctx.storage.deleteAll();
+  }
+
+  override async alarm() {
+    await this.finish();
   }
 }
