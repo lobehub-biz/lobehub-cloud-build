@@ -22,16 +22,20 @@ bun i || exit 1
 for dir in \
   packages/utils packages/const packages/types packages/env \
   packages/business/model-runtime packages/business/config packages/business/const packages/business/model-bank \
-  packages/prompts packages/builtin-tool-channel devtools/topic-labeling; do
+  packages/prompts packages/builtin-tool-channel; do
   suite "$dir"
 done
+bunx vitest run --root devtools/topic-labeling --maxWorkers=2 ||
+  { rc=1; echo "::error title=topic-labeling::failed"; }
 
-# devtools/agent-evals needs its own `@/` mapping, so only those two folders.
-( cd devtools/agent-evals && bunx vitest run scenarios helpers --maxWorkers=2 ) ||
+# The devtools packages are outside the root workspaces, so they have no vitest of their own: run
+# them from the root with `--root`, which still picks up their config.
+bunx vitest run --root devtools/agent-evals scenarios helpers --maxWorkers=2 ||
   { rc=1; echo "::error title=agent-evals::failed"; }
 
 # The root install leaves this package out, and its tests never load the model files.
-( cd devtools/agent-tracing-distill && bun i --ignore-scripts && bunx vitest run --maxWorkers=2 ) ||
+( cd devtools/agent-tracing-distill && bun i --ignore-scripts ) || true
+bunx vitest run --root devtools/agent-tracing-distill --maxWorkers=2 ||
   { rc=1; echo "::error title=agent-tracing-distill::failed"; }
 
 # Both packages resolve `@/...` through the OSS mappings only, so these also prove they build
