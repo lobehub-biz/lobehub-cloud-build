@@ -4,6 +4,8 @@
 set -uo pipefail
 
 scope=$(bash "$GITHUB_WORKSPACE/.ci/wait-scope.sh")
+[ "$(printf '%s' "$scope" | jq -r '."skip-tests"')" = true ] && { echo "scope says skip"; exit 0; }
+
 read -r ws_tests channel_tests <<<"$(printf '%s' "$scope" | jq -r '[."workspace-tests", ."channel-tests"]|@tsv')"
 
 rc=0
