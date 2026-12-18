@@ -51,6 +51,29 @@ run:
 The check run is created as `in_progress` before the dispatch, so its details link is usable while
 the log is still being written; the workflow only closes it afterwards.
 
+## Adding or changing a job
+
+A job is one entry in the KV list under `jobs` plus one script at `.ci/jobs/<id>.sh`. Nothing in the
+worker knows any particular job, and no workflow edit is needed:
+
+```bash
+wrangler kv key put --binding=KV --remote jobs '[
+  {"id":"web-build","repo":"lobehub-biz/lobehub-cloud"},
+  {"id":"test-app-1","script":"test-app-shard","args":"1/2","name":"Test App (src/) (1/2)",
+   "repo":"lobehub-biz/lobehub-cloud","timeout":900}
+]'
+```
+
+- `id` must be unique per dispatch; it names the log key.
+- `script` reuses one script for several jobs (shards), `args` is passed to it.
+- `name` pins the check name — required-check rulesets match names, not ids, so a migrated job keeps
+  the name it had.
+- `timeout` (seconds) is when the watchdog first looks, before its own back-off.
+
+Jobs that need another job's decision read it through `/scope/<sha>` instead of a GitHub job output,
+which does not survive into a foreign run: `pr-scope` publishes, the rest wait with
+`wait-scope.sh` and fall back to the full suite rather than to silence.
+
 ## Retention
 
 Nothing here grows forever:
