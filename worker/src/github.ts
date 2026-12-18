@@ -77,7 +77,7 @@ export interface CheckInput {
 export async function createCheck(env: Env, token: string, sha: string, name: string, input: CheckInput) {
   const response = await fetch(`${API}/repos/${env.PRIVATE_REPO}/check-runs`, {
     method: 'POST',
-    headers: { ...HEADERS, authorization: `Bearer ${token}` },
+    headers: { ...HEADERS, authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     body: JSON.stringify({
       name,
       head_sha: sha,
@@ -92,11 +92,13 @@ export async function createCheck(env: Env, token: string, sha: string, name: st
 }
 
 export async function addLabel(env: Env, token: string, issue: number, label: string) {
-  await fetch(`${API}/repos/${env.PRIVATE_REPO}/issues/${issue}/labels`, {
+  const response = await fetch(`${API}/repos/${env.PRIVATE_REPO}/issues/${issue}/labels`, {
     method: 'POST',
-    headers: { ...HEADERS, authorization: `Bearer ${token}` },
+    headers: { ...HEADERS, authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     body: JSON.stringify({ labels: [label] }),
   });
+  // A missing label only costs the next event its gate, so it must not fail the webhook.
+  if (!response.ok) console.log(`label failed: ${response.status} ${await response.text()}`);
 }
 
 export async function dispatch(env: Env, token: string, payload: Record<string, unknown>) {

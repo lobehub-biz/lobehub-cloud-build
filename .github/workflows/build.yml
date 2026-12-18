@@ -108,7 +108,7 @@ jobs:
         run: |
           : > "$CI_DONE"
           sleep 3      # the pump polls every second and drains the tail before it exits
-          bun .ci/finish.ts
+          bun run .ci/finish.ts
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           RELAY_SECRET: ${{ secrets.RELAY_SECRET }}
