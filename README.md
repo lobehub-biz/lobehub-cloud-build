@@ -50,6 +50,20 @@ run:
 The check run is created as `in_progress` before the dispatch, so its details link is usable while
 the log is still being written; the workflow only closes it afterwards.
 
+## Retention
+
+Nothing here grows forever:
+
+| Object | Rule |
+| --- | --- |
+| `logs/**` | expires after 30 days |
+| `builds/**` | expires after 7 days |
+| incomplete multipart uploads | aborted after 7 days |
+| the realtime ring | dropped when the run calls `/done`; a 24-hour alarm is the backstop for a run that dies without calling it |
+
+The ring is not the record. Once `/done` lands, the archive is the only copy, and a viewer opened
+later backfills from it — so nothing is lost by dropping the ring immediately.
+
 ## Status
 
 Stage 2 works end to end on a real pull request: signature verified, private repository checked
