@@ -65,7 +65,7 @@ async function webhook(request: Request, env: Env): Promise<Response> {
   const event = request.headers.get('x-github-event');
   if (event !== 'pull_request' && event !== 'push') return text('', 204);
 
-  const body = await request.json<Record<string, any>>();
+  const body = JSON.parse(raw) as Record<string, any>;
   if (body.repository?.full_name !== env.PRIVATE_REPO) return text('', 204);
 
   const pr = body.pull_request;

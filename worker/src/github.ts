@@ -10,12 +10,14 @@ const b64url = (input: ArrayBuffer | string) => {
 };
 
 const pemToKey = (pem: string) => {
+  // GitHub hands out PKCS#1 ("BEGIN RSA PRIVATE KEY"); WebCrypto needs to be told which.
+  const format = pem.includes('BEGIN RSA PRIVATE KEY') ? 'pkcs1' : 'pkcs8';
   const body = pem
     .replace(/-----BEGIN [^-]+-----/, '')
     .replace(/-----END [^-]+-----/, '')
     .replaceAll(/\s/g, '');
   const raw = Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
-  return crypto.subtle.importKey('pkcs8', raw, { hash: 'SHA-256', name: 'RSASSA-PKCS1-v1_5' }, false, ['sign']);
+  return crypto.subtle.importKey(format, raw, { hash: 'SHA-256', name: 'RSASSA-PKCS1-v1_5' }, false, ['sign']);
 };
 
 /** App JWT, 9 minutes, backdated 60s for clock skew. */

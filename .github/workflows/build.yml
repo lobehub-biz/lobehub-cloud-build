@@ -29,9 +29,10 @@ jobs:
       LOG_KEY: ${{ github.event.client_payload.key }}
       PRIVATE_REPO: lobehub-biz/lobehub-cloud
       VIEWER_BASE: ${{ vars.VIEWER_BASE }}
-      CI_LOG: ${{ runner.temp }}/ci.log
-      CI_FAILED: ${{ runner.temp }}/ci.failed
-      CI_DONE: ${{ runner.temp }}/ci.done
+      # `runner` is not available in job-level env; the workspace parent is the runner work dir.
+      CI_LOG: ${{ github.workspace }}/../ci.log
+      CI_FAILED: ${{ github.workspace }}/../ci.failed
+      CI_DONE: ${{ github.workspace }}/../ci.done
     steps:
       # A stale or forged dispatch is refused here, not only at the worker.
       - name: Verify dispatch
