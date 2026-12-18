@@ -94,7 +94,9 @@ const found = await fetch(
   `${api}/repos/${repo}/commits/${sha}/check-runs?check_name=${encodeURIComponent(name)}&per_page=1`,
   { headers },
 );
-const existing = ((await found.json()) as { check_runs?: { id: number }[] }).check_runs?.[0]?.id;
+const found_runs = ((await found.json()) as { check_runs?: { details_url?: string; id: number }[] }).check_runs ?? [];
+// A name alone can match the same job in another workflow; the details link identifies this one.
+const existing = (found_runs.find((run) => run.details_url?.includes(need('LOG_KEY'))) ?? found_runs[0])?.id;
 
 const body = JSON.stringify({
   name,

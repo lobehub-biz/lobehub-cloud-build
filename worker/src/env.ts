@@ -17,6 +17,7 @@ export interface WatchdogMessage {
   job: string;
   name?: string;
   repo: string;
+  key: string;
   pr: number | null;
   sha: string;
   tries: number;

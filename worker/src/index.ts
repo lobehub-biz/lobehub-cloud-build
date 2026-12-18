@@ -66,7 +66,7 @@ export default {
       const ranAtAll = await env.KV.get(`started:${sha}:${job}`);
       const token = await installToken(env, body.repo, { checks: 'write' });
       await closeCheck(env, token, body.repo, sha, checkName(job, body.name), {
-        conclusion: 'failure',
+        conclusion: 'failure' as const,
         title: `${job} timed out`,
         summary: [
           ranAtAll
@@ -77,7 +77,9 @@ export default {
         ]
           .filter(Boolean)
           .join(' '),
-      });
+        },
+        body.key,
+      );
       message.ack();
     }
   },
@@ -174,7 +176,7 @@ async function webhook(request: Request, env: Env): Promise<Response> {
       },
     });
     await env.WATCHDOG.send(
-      { job, name: spec.name, repo, pr: number, sha, tries: 0 },
+      { job, name: spec.name, repo, key, pr: number, sha, tries: 0 },
       { delaySeconds: spec.timeout ?? WATCHDOG_SECONDS },
     );
   }

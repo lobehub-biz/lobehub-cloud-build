@@ -96,13 +96,24 @@ export async function createCheck(env: Env, token: string, repo: string, sha: st
  * Closes a check by name, whether or not the relay pre-created it. Used by the watchdog, which
  * cannot know the id it needs: the workflow normally closes the same check itself.
  */
-export async function closeCheck(env: Env, token: string, repo: string, sha: string, name: string, input: CheckInput) {
+export async function closeCheck(
+  env: Env,
+  token: string,
+  repo: string,
+  sha: string,
+  name: string,
+  input: CheckInput,
+  /** Details-link fragment of the check to close; a name alone can match another workflow's. */
+  match?: string,
+) {
   const headers = { ...HEADERS, authorization: `Bearer ${token}`, 'content-type': 'application/json' };
   const found = await fetch(
     `${API}/repos/${repo}/commits/${sha}/check-runs?check_name=${encodeURIComponent(name)}&per_page=1`,
     { headers },
   );
-  const id = ((await found.json()) as { check_runs?: { id: number }[] }).check_runs?.[0]?.id;
+  const runs = ((await found.json()) as { check_runs?: { details_url?: string; id: number }[] }).check_runs ?? [];
+  const own = match ? runs.find((run) => run.details_url?.includes(match)) : runs[0];
+  const id = own?.id;
   const body = JSON.stringify({
     name,
     head_sha: sha,
