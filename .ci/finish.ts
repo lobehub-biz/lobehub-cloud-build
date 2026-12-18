@@ -86,7 +86,7 @@ const headers = {
   authorization: `Bearer ${need('GH_TOKEN')}`,
   'content-type': 'application/json',
 };
-const repo = need('PRIVATE_REPO');
+const repo = process.env.REPO || need('PRIVATE_REPO');
 const name = `relay / ${job}`;
 
 const found = await fetch(

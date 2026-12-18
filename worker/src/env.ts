@@ -15,13 +15,31 @@ export interface Env {
 
 export interface WatchdogMessage {
   job: string;
+  repo: string;
   pr: number | null;
   sha: string;
   tries: number;
 }
 
-export const JOBS = ['web-build', 'size-gate'] as const;
-export type Job = (typeof JOBS)[number];
+/**
+ * One entry per dispatched run. The list lives in KV under `jobs` rather than in code: jobs are
+ * added per repository and change far more often than the worker does.
+ */
+export interface JobSpec {
+  /** Where the check name comes from; also the script name under `.ci/jobs/`. */
+  id: string;
+  /** Repo the job runs against, `owner/name`. */
+  repo: string;
+  /** Minutes before the watchdog starts its countdown; 0 keeps the default. */
+  timeout?: number;
+}
+
+export const JOBS_KEY = 'jobs';
+/** Used when KV has no list yet, so a fresh deployment still has something to run. */
+export const DEFAULT_JOBS: JobSpec[] = [
+  { id: 'web-build', repo: 'lobehub-biz/lobehub-cloud' },
+  { id: 'size-gate', repo: 'lobehub-biz/lobehub-cloud' },
+];
 
 export const LABEL = 'ci:build';
 export const WATCHDOG_SECONDS = 20 * 60;

@@ -1,5 +1,5 @@
 import { dispatchSignature, hmac, logSignature, timingSafeEqual, verifyGithub } from './crypto';
-import { JOBS, LABEL, WATCHDOG_RETRY_SECONDS, WATCHDOG_SECONDS, WATCHDOG_TRIES, type Env, type Job, type WatchdogMessage } from './env';
+import { DEFAULT_JOBS, JOBS_KEY, LABEL, WATCHDOG_RETRY_SECONDS, WATCHDOG_SECONDS, WATCHDOG_TRIES, type Env, type JobSpec, type WatchdogMessage } from './env';
 import { addLabel, closeCheck, createCheck, dispatch, installToken } from './github';
 import { viewer } from './viewer';
 
@@ -62,8 +62,8 @@ export default {
       }
 
       const ranAtAll = await env.KV.get(`started:${sha}:${job}`);
-      const token = await installToken(env, env.PRIVATE_REPO, { checks: 'write' });
-      await closeCheck(env, token, sha, checkName(job), {
+      const token = await installToken(env, body.repo, { checks: 'write' });
+      await closeCheck(env, token, body.repo, sha, checkName(job), {
         conclusion: 'failure',
         title: `${job} timed out`,
         summary: [
@@ -131,9 +131,14 @@ async function webhook(request: Request, env: Env): Promise<Response> {
   const number: number | null = pr?.number ?? null;
   const base: string | null = pr?.base?.ref ?? null;
   const token = await installToken(env, env.MIRROR_REPO, { contents: 'write' }, body.installation?.id);
-  const checks = await installToken(env, env.PRIVATE_REPO, { checks: 'write' }, body.installation?.id);
 
-  for (const job of JOBS) {
+  const jobs = await env.KV.get<JobSpec[]>(JOBS_KEY, 'json').catch(() => null);
+  const specs = jobs?.length ? jobs : DEFAULT_JOBS;
+
+  for (const spec of specs) {
+    const { id: job, repo } = spec;
+    // The checks token differs per repository, so it is issued once per job's repo.
+    const checks = await installToken(env, repo, { checks: 'write' }, body.installation?.id);
     const ts = String(Date.now());
     const key = `logs/${job}/${sha}-${ts}-${crypto.randomUUID()}`;
 
@@ -141,7 +146,7 @@ async function webhook(request: Request, env: Env): Promise<Response> {
     // being written. The workflow only updates this same run afterwards.
     const exp = Math.floor(Date.now() / 1000) + 3600;
     const detailsUrl = `${env.VIEWER_BASE}/v/${key}?exp=${exp}&sig=${await logSignature(key, exp, env.RELAY_SECRET)}`;
-    await createCheck(env, checks, sha, `relay / ${job}`, {
+    await createCheck(env, checks, repo, sha, `relay / ${job}`, {
       detailsUrl,
       status: 'in_progress',
       summary: `\`${sha}\`${number ? ` · #${number}` : ''}`,
@@ -150,14 +155,15 @@ async function webhook(request: Request, env: Env): Promise<Response> {
 
     await dispatch(env, token, {
       job,
+      repo,
       key,
       base,
       pr: number,
       sha,
       ts,
-      sig: await dispatchSignature(sha, job, ts, env.RELAY_SECRET),
+      sig: await dispatchSignature(repo, sha, job, ts, env.RELAY_SECRET),
     });
-    await env.WATCHDOG.send({ job, pr: number, sha, tries: 0 }, { delaySeconds: WATCHDOG_SECONDS });
+    await env.WATCHDOG.send({ job, repo, pr: number, sha, tries: 0 }, { delaySeconds: spec.timeout ?? WATCHDOG_SECONDS });
   }
 
   return text('', 202);

@@ -29,6 +29,7 @@ jobs:
       BASE: ${{ github.event.client_payload.base }}
       PR: ${{ github.event.client_payload.pr }}
       LOG_KEY: ${{ github.event.client_payload.key }}
+      REPO: ${{ github.event.client_payload.repo }}
       PRIVATE_REPO: lobehub-biz/lobehub-cloud
       VIEWER_BASE: ${{ vars.VIEWER_BASE }}
       APP_DIR: ${{ github.workspace }}/app
@@ -44,10 +45,12 @@ jobs:
           RELAY_SECRET: ${{ secrets.RELAY_SECRET }}
         run: |
           set -euo pipefail
-          [ -n "${{ env.JOB }}" ] || { echo '::error::no job in payload'; exit 1; }
+          [ -n "$JOB" ] || { echo '::error::no job in payload'; exit 1; }
+          [ -n "$REPO" ] || { echo '::error::no repo in payload'; exit 1; }
           ts='${{ github.event.client_payload.ts }}'
           [ $(($(date +%s%3N) - ts)) -lt 300000 ] || { echo '::error::stale dispatch'; exit 1; }
-          want=$(printf '%s' "$SHA.$JOB.$ts" | openssl dgst -sha256 -hmac "$RELAY_SECRET" -hex | sed 's/^.* //')
+          echo "REPO_NAME=${REPO#*/}" >> "$GITHUB_ENV"
+          want=$(printf '%s' "$REPO.$SHA.$JOB.$ts" | openssl dgst -sha256 -hmac "$RELAY_SECRET" -hex | sed 's/^.* //')
           [ "$want" = '${{ github.event.client_payload.sig }}' ] || { echo '::error::bad signature'; exit 1; }
 
       - uses: actions/create-github-app-token@v1
@@ -55,7 +58,7 @@ jobs:
         with:
           app-id: ${{ vars.APP_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
-          repositories: lobehub-cloud
+          repositories: ${{ env.REPO_NAME }}
 
       # Submodules and the checkout share one credential; `insteadOf` scopes it without leaving
       # the token in the repository's own config (where `git remote -v` would print it).
@@ -70,7 +73,7 @@ jobs:
       # The private repository lands in `app/`: a pull request cannot supply the code that runs.
       - uses: actions/checkout@v4
         with:
-          repository: lobehub-biz/lobehub-cloud
+          repository: ${{ env.REPO }}
           ref: ${{ env.SHA }}
           token: ${{ steps.app.outputs.token }}
           path: app
@@ -116,14 +119,10 @@ jobs:
         run: bash .ci/exec.sh install pnpm install
         continue-on-error: true
 
-      - name: Size gate
-        if: env.JOB == 'size-gate'
-        run: bash .ci/exec.sh size-gate bun run .agents/scripts/check/size-gate.ts --base "origin/$BASE"
-        continue-on-error: true
-
-      - name: Build web
-        if: env.JOB == 'web-build'
-        run: bash .ci/exec.sh build bun run build:spa
+      # One script per job id under `.ci/jobs/`; the worker's job list only carries ids, so a
+      # new job never needs a workflow edit.
+      - name: Run job
+        run: bash .ci/exec.sh "$JOB" bash "$GITHUB_WORKSPACE/.ci/jobs/$JOB.sh"
         continue-on-error: true
 
       - name: Report

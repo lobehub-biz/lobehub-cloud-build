@@ -75,8 +75,8 @@ export interface CheckInput {
   title: string;
 }
 
-export async function createCheck(env: Env, token: string, sha: string, name: string, input: CheckInput) {
-  const response = await fetch(`${API}/repos/${env.PRIVATE_REPO}/check-runs`, {
+export async function createCheck(env: Env, token: string, repo: string, sha: string, name: string, input: CheckInput) {
+  const response = await fetch(`${API}/repos/${repo}/check-runs`, {
     method: 'POST',
     headers: { ...HEADERS, authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -96,10 +96,10 @@ export async function createCheck(env: Env, token: string, sha: string, name: st
  * Closes a check by name, whether or not the relay pre-created it. Used by the watchdog, which
  * cannot know the id it needs: the workflow normally closes the same check itself.
  */
-export async function closeCheck(env: Env, token: string, sha: string, name: string, input: CheckInput) {
+export async function closeCheck(env: Env, token: string, repo: string, sha: string, name: string, input: CheckInput) {
   const headers = { ...HEADERS, authorization: `Bearer ${token}`, 'content-type': 'application/json' };
   const found = await fetch(
-    `${API}/repos/${env.PRIVATE_REPO}/commits/${sha}/check-runs?check_name=${encodeURIComponent(name)}&per_page=1`,
+    `${API}/repos/${repo}/commits/${sha}/check-runs?check_name=${encodeURIComponent(name)}&per_page=1`,
     { headers },
   );
   const id = ((await found.json()) as { check_runs?: { id: number }[] }).check_runs?.[0]?.id;
@@ -112,8 +112,8 @@ export async function closeCheck(env: Env, token: string, sha: string, name: str
     output: { title: input.title, summary: input.summary },
   });
   const response = id
-    ? await fetch(`${API}/repos/${env.PRIVATE_REPO}/check-runs/${id}`, { method: 'PATCH', headers, body })
-    : await fetch(`${API}/repos/${env.PRIVATE_REPO}/check-runs`, { method: 'POST', headers, body });
+    ? await fetch(`${API}/repos/${repo}/check-runs/${id}`, { method: 'PATCH', headers, body })
+    : await fetch(`${API}/repos/${repo}/check-runs`, { method: 'POST', headers, body });
   if (!response.ok) throw new Error(`check close failed: ${response.status} ${await response.text()}`);
 }
 

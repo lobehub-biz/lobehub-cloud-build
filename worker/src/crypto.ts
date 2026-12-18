@@ -25,8 +25,8 @@ export async function verifyGithub(raw: string, header: string | null, secret: s
 }
 
 /** Dispatch signature: `sha.job.timestamp`, checked again inside the workflow. */
-export const dispatchSignature = (sha: string, job: string, ts: string, secret: string) =>
-  hmac(`${sha}.${job}.${ts}`, secret);
+export const dispatchSignature = (repo: string, sha: string, job: string, ts: string, secret: string) =>
+  hmac(`${repo}.${sha}.${job}.${ts}`, secret);
 
 /** Log viewer signature: `<key>.<exp>`, so the key cannot be guessed and expires. */
 export const logSignature = (key: string, exp: number, secret: string) => hmac(`${key}.${exp}`, secret);
