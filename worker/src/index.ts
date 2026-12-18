@@ -1,7 +1,7 @@
 import { dispatchSignature, hmac, logSignature, timingSafeEqual, verifyGithub } from './crypto';
 import { JOBS, LABEL, WATCHDOG_SECONDS, type Env, type Job } from './env';
 import { addLabel, createCheck, dispatch, installToken } from './github';
-import { viewerPage } from './viewer';
+import { viewer } from './viewer';
 
 export { LogRoom } from './room';
 
@@ -155,23 +155,7 @@ async function watch(url: URL, env: Env, request: Request): Promise<Response> {
 async function view(url: URL, env: Env): Promise<Response> {
   const key = await signed(url, env);
   if (!key) return text('bad signature or expired', 410);
-
-  const [, job, run] = key.split('/');
-  return new Response(
-    viewerPage({
-      job,
-      run,
-      socketPath: `/watch/${key}?exp=${url.searchParams.get('exp')}&sig=${url.searchParams.get('sig')}`,
-      archivePath: `/a/${key}?exp=${url.searchParams.get('exp')}&sig=${url.searchParams.get('sig')}`,
-    }),
-    {
-      headers: {
-        'cache-control': 'private, max-age=60',
-        'content-type': 'text/html; charset=utf-8',
-        'x-robots-tag': 'noindex',
-      },
-    },
-  );
+  return viewer(key, url.search);
 }
 
 async function archive(url: URL, env: Env): Promise<Response> {
