@@ -163,6 +163,7 @@ async function webhook(request: Request, env: Env): Promise<Response> {
         job,
         repo,
         script: spec.script ?? job,
+        name: spec.name ?? '',
         args: spec.args ?? '',
         base,
         baseSha: pr?.base?.sha ?? null,

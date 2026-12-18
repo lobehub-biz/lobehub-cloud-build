@@ -87,7 +87,8 @@ const headers = {
   'content-type': 'application/json',
 };
 const repo = process.env.REPO || need('PRIVATE_REPO');
-const name = `relay / ${job}`;
+// The relay picks the name (a required ruleset may match one); this is only the fallback.
+const name = process.env.CHECK_NAME || `relay / ${job}`;
 
 const found = await fetch(
   `${api}/repos/${repo}/commits/${sha}/check-runs?check_name=${encodeURIComponent(name)}&per_page=1`,

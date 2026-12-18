@@ -34,6 +34,7 @@ jobs:
       BASE_SHA: ${{ github.event.client_payload.ctx.baseSha }}
       ARGS: ${{ github.event.client_payload.ctx.args }}
       SCRIPT: ${{ github.event.client_payload.ctx.script }}
+      CHECK_NAME: ${{ github.event.client_payload.ctx.name }}
       PRIVATE_REPO: lobehub-biz/lobehub-cloud
       VIEWER_BASE: ${{ vars.VIEWER_BASE }}
       APP_DIR: ${{ github.workspace }}/app
