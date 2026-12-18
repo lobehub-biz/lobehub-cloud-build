@@ -91,7 +91,7 @@ const repo = process.env.REPO || need('PRIVATE_REPO');
 const name = process.env.CHECK_NAME || `relay / ${job}`;
 
 const found = await fetch(
-  `${api}/repos/${repo}/commits/${sha}/check-runs?check_name=${encodeURIComponent(name)}&per_page=1`,
+  `${api}/repos/${repo}/commits/${sha}/check-runs?check_name=${encodeURIComponent(name)}&per_page=100`,
   { headers },
 );
 const found_runs = ((await found.json()) as { check_runs?: { details_url?: string; id: number }[] }).check_runs ?? [];
@@ -107,11 +107,10 @@ const body = JSON.stringify({
   output: { title: conclusion === 'success' ? `${job} passed` : `${job} failed`, summary },
 });
 
-if (existing) {
-  await fetch(`${api}/repos/${repo}/check-runs/${existing}`, { method: 'PATCH', headers, body });
-} else {
-  await fetch(`${api}/repos/${repo}/check-runs`, { method: 'POST', headers, body });
-}
+const closed = existing
+  ? await fetch(`${api}/repos/${repo}/check-runs/${existing}`, { method: 'PATCH', headers, body })
+  : await fetch(`${api}/repos/${repo}/check-runs`, { method: 'POST', headers, body });
+if (!closed.ok) console.log(`::warning::could not close the check (${closed.status})`);
 
 // Tell the room the archive is authoritative; a failed ping only costs a day of idle ring.
 await fetch(`${viewerBase}/done/${key}`, { method: 'POST', headers: { 'x-ingest-sig': sign(key) } }).catch(

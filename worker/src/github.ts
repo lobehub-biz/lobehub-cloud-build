@@ -108,7 +108,7 @@ export async function closeCheck(
 ) {
   const headers = { ...HEADERS, authorization: `Bearer ${token}`, 'content-type': 'application/json' };
   const found = await fetch(
-    `${API}/repos/${repo}/commits/${sha}/check-runs?check_name=${encodeURIComponent(name)}&per_page=1`,
+    `${API}/repos/${repo}/commits/${sha}/check-runs?check_name=${encodeURIComponent(name)}&per_page=100`,
     { headers },
   );
   const runs = ((await found.json()) as { check_runs?: { details_url?: string; id: number }[] }).check_runs ?? [];
