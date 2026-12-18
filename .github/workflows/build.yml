@@ -107,6 +107,13 @@ jobs:
       - name: Start log stream
         run: nohup bash .ci/pump.sh >/dev/null 2>&1 &
 
+      # Load test for the pipe; `FLOOD` makes it a manual concern only. It runs early so a
+      # viewer can be opened while it is still writing.
+      - name: Flood
+        if: env.FLOOD != ''
+        run: bash .ci/exec.sh flood bash "$GITHUB_WORKSPACE/.ci/flood.sh"
+        continue-on-error: true
+
       - name: Install
         run: bash .ci/exec.sh install pnpm install
         continue-on-error: true
