@@ -184,8 +184,7 @@ async function archive(url: URL, env: Env): Promise<Response> {
   return new Response(object.body, {
     headers: {
       'cache-control': 'private, max-age=3600',
-      'content-encoding': 'gzip',
-      'content-type': 'text/plain; charset=utf-8',
+      'content-type': 'application/gzip',
       'x-robots-tag': 'noindex',
       'content-disposition': `attachment; filename="${key.split('/').pop()}.log.gz"`,
     },

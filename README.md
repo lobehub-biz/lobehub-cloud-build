@@ -36,14 +36,17 @@ a signed viewer URL instead of to this run page. The run page only shows stage n
 
 ## Status
 
-Stage 1: the relay Worker, the signature check, the `ci:build` gate and the reporting step are in
-place (`worker/`, `.ci/`). Two things are still missing before a real pull request can run:
+Stage 2 works end to end on a real pull request: signature verified, private repository checked
+out into `app/`, `install`, `build:spa` / `size-gate`, log archived to R2, both check runs
+reported with a signed viewer link. The archive and the viewer are reachable only with a
+signature; the run page itself shows nothing but the stage names.
 
-- the App's private key on the Worker matches an older App, so installation tokens fail;
-- the App webhook has no URL yet.
+One thing is still manual: the App is granted `issues: read and write` but **not**
+`pull_requests: write`, and the labels API is gated on the latter. Until that permission is added,
+`ci:build` has to be applied by hand.
 
-Stage 0's echo job is gone; the dispatched workflow now runs the real `install`, `size-gate` and
-`build:spa` stages.
+Required status checks on the private repository are not enabled yet — the old jobs still run
+first and nothing here should block a merge until the new path has a week of history.
 
 ## License
 
