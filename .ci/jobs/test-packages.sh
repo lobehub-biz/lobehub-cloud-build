@@ -16,7 +16,14 @@ suite() {
   ( cd "$dir" && bunx vitest run --maxWorkers=2 ) || { rc=1; echo "::error title=$dir::failed"; }
 }
 
-bun i || exit 1
+# The registry occasionally 404s a tarball it has listed; a few attempts get past it.
+installed=0
+for attempt in 1 2 3; do
+  if bun i; then installed=1; break; fi
+  echo "install failed (attempt $attempt)"
+  sleep 15
+done
+[ "$installed" = 1 ] || exit 1
 
 # Vitest's default `cpus - 1` spawns ~15 workers on a 16 vCPU host and thrashes sibling runners.
 for dir in \
@@ -34,7 +41,11 @@ bunx vitest run --root devtools/agent-evals scenarios helpers --maxWorkers=2 ||
   { rc=1; echo "::error title=agent-evals::failed"; }
 
 # The root install leaves this package out, and its tests never load the model files.
-( cd devtools/agent-tracing-distill && bun i --ignore-scripts ) || true
+for attempt in 1 2 3; do
+  ( cd devtools/agent-tracing-distill && bun i --ignore-scripts ) && break
+  echo "distill install failed (attempt $attempt)"
+  sleep 15
+done
 bunx vitest run --root devtools/agent-tracing-distill --maxWorkers=2 ||
   { rc=1; echo "::error title=agent-tracing-distill::failed"; }
 
